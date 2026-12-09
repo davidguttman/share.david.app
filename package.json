@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test",
-    "check": "npm test && npm run build"
+    "check": "npm test && python3 -m unittest discover -s test -p '*_test.py' && npm run build"
   },
   "engines": {
     "node": ">=22"

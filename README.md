@@ -84,3 +84,103 @@ Actions before SDK availability are dropped; navigation never waits.
 4. After caches refresh, verify one SDK request/pageview per eligible document
    and none on aliases, previews or unlisted pages. Check copy feedback and
    navigation with the SDK blocked as well.
+
+## Content system (December 2026)
+
+`python3 scripts/share.py --help` is the canonical publisher. Python standard
+library only; no database server or Python package installation is required.
+The private source of truth is `data/share.sqlite3` (ignored by Git). Never put
+this database, backups, import snapshots, or credentials in a public artifact.
+The CLI uses the existing credential file documented in `sharelib/base.py`.
+
+### Daily workflow
+
+```sh
+# Manifest requires kind: summary | non-summary, title, body_html.
+# Optional: description, source_url, tags, listed (default false), path.
+python3 scripts/share.py tags
+python3 scripts/share.py create --manifest /tmp/article.json
+python3 scripts/share.py show --id <stable-id-or-current-or-old-path>
+python3 scripts/share.py preview --id <id>
+python3 scripts/share.py publish
+python3 scripts/share.py audit --live
+
+# Mutations are saved drafts until publish succeeds.
+python3 scripts/share.py edit --id <id> --manifest /tmp/changes.json
+python3 scripts/share.py tag --id <id> 'AI' 'writing'
+python3 scripts/share.py list --id <id>
+python3 scripts/share.py unlist --id <id>
+python3 scripts/share.py delete --id <id>
+python3 scripts/share.py publish
+```
+
+Use the source title without an added Summary/Preview label. Generate tags with
+agent judgment, consulting `tags` first; the CLI does not guess them. Exact tag
+names are identities (AI and AI engineering are different). The source URL is
+sanitized using the existing allowlist. Indexed summaries require tags; listing
+a random-path page assigns a readable slug and preserves its old URL as a
+redirect. Stable database IDs remain unchanged when paths change. Creation
+dates are preserved on edits. Slug collisions fail rather than overwrite.
+Deletion is a soft delete with a noindex removal page, including at old aliases.
+
+### Publication and related articles
+
+- Rendered article HTML and the existing homepage index remain in Wasabi.
+- Summary pages load content-addressed related CSS/JS directly from Wasabi.
+  No Render deployment is necessary for content updates.
+- `tags/current.json` is a revalidated public catalog. It points to immutable
+  per-tag indexes in `releases/<release>/tags/<tag-id>.json`.
+- Only **listed summaries** enter tag indexes. Non-summary listed pages still
+  appear on the homepage. Unlisted summaries can recommend public summaries,
+  but never become candidates themselves.
+- The browser fetches the catalog and all matching tag indexes, merges by stable
+  ID, excludes itself, ranks by distinct shared tags then publication date then
+  stable ID, and renders at most five. No semantic tag matching or aliases.
+- Publishing builds a complete consistent snapshot. Changed objects are
+  uploaded and read back, and page URLs are verified through share.david.app.
+  The catalog switches only after all page/index artifacts are verified, then
+  the homepage index is updated. These two public pointers are sequential, not
+  a cross-object transaction; a failed release is recorded and retryable.
+- A single-writer filesystem lock protects the local database. Drift detection
+  refuses to overwrite external changes or unrecognized page objects. This is
+  **one-host publishing**, not a distributed multi-writer database.
+- Running publish again on unchanged data uploads nothing. A partial failure
+  leaves a durable release record and verified-object ledger; retry `publish`.
+- No-match/loading failure hides recommendations without blocking content.
+
+### Migration, backup, recovery
+
+The initial import inventoried 242 page-shaped objects, explicitly classified
+226 metadata-bearing pages, mapped known same-site redirects, and retained
+custom apps/binary resources separately without republishing them. All original
+bytes and classification decisions are retained privately in `data/`.
+
+Before each mutating command the CLI takes a consistent SQLite backup under
+`data/backups/`. The database includes full templates, article bodies, tags,
+redirects, and original opaque object bytes. These are **local backups**, not an
+off-host disaster-recovery service. To make another private backup:
+
+```sh
+python3 scripts/share.py backup --out /private/backup/location/share.sqlite3
+```
+
+Restore a selected backup to an alternate private path first and inspect it
+with `--db <path> audit` / `build`. Do not blindly overwrite a newer database or
+publish an old snapshot: live drift will need explicit reconciliation. Do not
+use the Workshop legacy `publish.py` or manually upload page/index HTML; those
+bypass the database. An audit failure or external drift is a blocker, not a
+reason to automatically re-import/overwrite.
+
+```sh
+python3 scripts/share.py migrate --source <snapshot-dir> \
+  --classification <agent-reviewed-json> --index <original-index-json>
+python3 scripts/share.py audit --live
+npm run check
+```
+
+`migrate` requires an empty database and a reviewed kind for every metadata page.
+It never classifies by heuristic. `build --out <private-dir>` writes a full
+preview snapshot (including unlisted pages), so do not host that directory as a
+public shelf. Preview files use production shared assets and current live tag
+indexes; newly staged related candidates are validated in the built JSON/tests,
+not represented as live recommendations before publication.
