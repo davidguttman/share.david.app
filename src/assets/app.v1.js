@@ -33,6 +33,7 @@
         li.addEventListener('click', (event) => {
           if (event.target.closest('a') || window.getSelection()?.toString()) return;
           if (event.metaKey || event.ctrlKey || event.shiftKey) {
+            trackShare?.('share_open');
             window.open(link.href, '_blank', 'noopener');
             return;
           }
@@ -54,6 +55,7 @@
   const copyButton = document.querySelector('[data-copy-url]');
   if (copyButton) copyButton.addEventListener('click', async () => {
     await navigator.clipboard.writeText(location.href);
+    trackShare?.('copy_link');
     const original = copyButton.textContent;
     copyButton.textContent = 'Copied';
     setTimeout(() => { copyButton.textContent = original; }, 1200);
