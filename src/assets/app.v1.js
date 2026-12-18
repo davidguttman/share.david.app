@@ -1,5 +1,5 @@
 (() => {
-  const indexUrl = 'https://haku-share-pages.s3.us-west-2.wasabisys.com/index.json';
+  const indexUrls = ['https://haku-share-pages.s3.us-west-2.wasabisys.com/index.json', 'https://haku-share-pages.s3.us-west-2.wasabisys.com/non-summaries/index.json'];
   const items = document.querySelector('#items');
   const status = document.querySelector('#status');
   const search = document.querySelector('#search');
@@ -45,9 +45,19 @@
       status.textContent = shown.length ? `${shown.length} shared ${shown.length === 1 ? 'thing' : 'things'}` : (query ? 'No matches.' : 'Nothing listed yet.');
     };
 
-    fetch(indexUrl, { cache: 'no-cache' })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
-      .then((data) => { pages = Array.isArray(data) ? data : (data.pages || []); render(); })
+    // the front page: every listed page, summary or not, newest first
+    const load = (url) => fetch(url, { cache: 'no-cache' })
+      .then((response) => response.ok ? response.json() : [])
+      .then((data) => Array.isArray(data) ? data : (data.pages || []))
+      .catch(() => []);
+    Promise.all(indexUrls.map(load))
+      .then((lists) => {
+        const seen = new Set();
+        pages = lists.flat().filter((page) => { const key = page.id || page.url; if (seen.has(key)) return false; seen.add(key); return true; })
+          .sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
+        if (!pages.length) throw new Error('empty');
+        render();
+      })
       .catch(() => { status.textContent = 'Nothing listed yet.'; items.hidden = true; });
     search.addEventListener('input', render);
   }
