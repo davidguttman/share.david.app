@@ -67,7 +67,57 @@ class ContentTest(unittest.TestCase):
    storage.fail=None;result=publish(self.db,storage);self.assertEqual(result['status'],'verified')
    self.assertEqual(publish(self.db,storage)['uploaded'],0)
    storage.objects['pages/'+p['path']+'.html']=b'external edit'
+   # Unchanged drift must not block a no-op or a new unrelated page.
+   self.assertEqual(publish(self.db,storage)['uploaded'],0)
+   other=self.new(title='Another New Article',listed=True)
+   class NewResponse(Response):
+    def read(self):return storage.objects['pages/'+other['path']+'.html']
+   with patch('urllib.request.urlopen',return_value=NewResponse()):
+    self.assertEqual(publish(self.db,storage)['status'],'verified')
+   self.assertEqual(storage.objects['pages/'+p['path']+'.html'],b'external edit')
+   save(self.db,{'description':'An intentional edit'},p['id'])
    with self.assertRaisesRegex(RuntimeError,'drift'):publish(self.db,storage)
+   # A new page must still refuse to overwrite an unknown existing object.
+   storage.objects['pages/'+p['path']+'.html']=build(self.db)[1]['pages/'+p['path']+'.html']
+   collision=self.new(title='Collision Article',listed=True)
+   storage.objects['pages/'+collision['path']+'.html']=b'unknown page'
+   with self.assertRaisesRegex(RuntimeError,'collision'):publish(self.db,storage)
+ def test_kind_pipelines_are_isolated(self):
+  summary=self.new(listed=True)
+  board=self.new(kind='non-summary',title='Activity Board',listed=True)
+  save(self.db,{'path':'old-board-path'},board['id'])
+  sr,summary_objects=build(self.db)
+  nr,board_objects=build(self.db,'non-summary')
+  self.assertEqual([p['id'] for p in json.loads(summary_objects['index.json'])['pages']],[summary['id']])
+  self.assertNotIn('index.json',board_objects)
+  self.assertNotIn('tags/current.json',board_objects)
+  self.assertFalse(any(k.startswith('assets/') for k in board_objects))
+  self.assertEqual([p['id'] for p in json.loads(board_objects['non-summaries/index.json'])['pages']],[board['id']])
+  self.assertTrue(set(summary_objects).isdisjoint(board_objects))
+  # Even invalid drafts in the other kind cannot affect build, release ID or publication.
+  self.db.execute("UPDATE pages SET title='' WHERE id=?",(board['id'],))
+  self.assertEqual(build(self.db),(sr,summary_objects))
+  storage=MemoryStorage()
+  class Response:
+   status=200
+   def __enter__(self):return self
+   def __exit__(self,*args):pass
+   def read(self):return summary_objects['pages/'+summary['path']+'.html']
+  with patch('urllib.request.urlopen',return_value=Response()):
+   publish(self.db,storage)
+  self.assertEqual(set(storage.objects),set(summary_objects))
+  self.db.execute("UPDATE pages SET title='Updated board' WHERE id=?",(board['id'],))
+  self.assertNotEqual(build(self.db,'non-summary')[0],nr)
+  self.db.execute("UPDATE pages SET title='' WHERE id=?",(summary['id'],))
+  _,board_objects=build(self.db,'non-summary')
+  class BoardResponse(Response):
+   def read(self):return board_objects['pages/old-board-path.html']
+  def board_response(url,**kwargs):
+   response=BoardResponse();response.read=lambda:board_objects['pages/'+url.rsplit('/',1)[-1]+'.html'];return response
+  with patch('urllib.request.urlopen',side_effect=board_response):
+   publish(self.db,storage,kind='non-summary')
+  self.assertEqual({k:storage.objects[k] for k in summary_objects},summary_objects)
+  with self.assertRaisesRegex(ValueError,'immutable'):save(self.db,{'kind':'summary'},board['id'])
  def test_deleted_pages_removed_from_all_indexes(self):
   p=self.new(listed=True);self.db.execute('UPDATE pages SET deleted=1 WHERE id=?',(p['id'],))
   _,objects=build(self.db);self.assertEqual(json.loads(objects['index.json'])['pages'],[]);self.assertEqual(self.tags(objects),[])

@@ -10,7 +10,7 @@
       const shared = new Set(page.tags.filter(tag => tags.has(tag))).size;
       if (shared) candidates.set(page.id, { ...page, shared });
     }
-    return [...candidates.values()].sort((a,b) => b.shared-a.shared || Date.parse(b.created)-Date.parse(a.created) || a.id.localeCompare(b.id)).slice(0,5);
+    return [...candidates.values()].sort((a,b) => b.shared-a.shared || Date.parse(b.created)-Date.parse(a.created) || a.id.localeCompare(b.id)).slice(0,3);
   };
   // Export the pure selection function for dependency-free regression tests.
   if (typeof module !== 'undefined') module.exports = { rank };
@@ -40,7 +40,7 @@
       const link = document.createElement('a'); link.href = page.url; link.textContent = page.title; item.append(link);
       const desc = document.createElement('p'); desc.textContent = page.description; item.append(desc);
       const info = document.createElement('div'); info.className = 'related-meta';
-      info.textContent = [new Date(page.created).toLocaleDateString(), ...page.tags].join(' · '); item.append(info);
+      info.textContent = page.tags.join(' · '); item.append(info);
       list.append(item);
     }
     box.append(list); document.querySelector('.share-page article').after(box);

@@ -80,6 +80,7 @@ def persist(db,p):
 
 def save(db,data,identifier=None):
  old=get(db,identifier) if identifier else None
+ if old and 'kind' in data and data['kind']!=old['kind']:raise ValueError('Page kind is immutable; create a separate page instead')
  if old and old['deleted']:raise ValueError('Page is deleted')
  if old:
   p=dict(old);p.update({k:v for k,v in data.items() if k in ('title','description','body_html','source_url','listed','tags','kind','path')});p['revision']+=1

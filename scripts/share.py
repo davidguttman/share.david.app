@@ -13,7 +13,8 @@ def main():
   p=sub.add_parser(name);p.add_argument('--manifest',type=Path,required=True)
   if name=='edit':p.add_argument('--id',required=True)
  p=sub.add_parser('show');p.add_argument('--id',required=True)
- sub.add_parser('pages');sub.add_parser('tags');sub.add_parser('publish')
+ sub.add_parser('pages');sub.add_parser('tags')
+ p=sub.add_parser('publish');p.add_argument('--kind',choices=('summary','non-summary'),default='summary')
  p=sub.add_parser('tag');p.add_argument('--id',required=True);p.add_argument('tags',nargs='*')
  for name in ('list','unlist','delete'):
   p=sub.add_parser(name);p.add_argument('--id',required=True)
@@ -22,6 +23,8 @@ def main():
  p=sub.add_parser('audit');p.add_argument('--live',action='store_true')
  p=sub.add_parser('backup');p.add_argument('--out',type=Path,required=True)
  p=sub.add_parser('migrate');p.add_argument('--source',type=Path,required=True);p.add_argument('--classification',type=Path,required=True);p.add_argument('--index',type=Path,required=True)
+ for command in ('build','audit'):
+  sub.choices[command].add_argument('--kind',choices=('summary','non-summary'),default='summary')
  args=parser.parse_args();args.db.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
  with open(str(args.db)+'.lock','a') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX);db=connect(args.db)
@@ -42,15 +45,15 @@ def main():
     for f in args.source.glob('*.html'):db.execute('INSERT INTO published VALUES(?,?,?)',('pages/'+f.name,sha(f.read_bytes()),'import'))
     db.execute('INSERT INTO published VALUES(?,?,?)',('index.json',sha(args.index.read_bytes()),'import'))
    elif args.command in ('build','preview'):
-    release,objects=build(db);args.out.mkdir(parents=True,exist_ok=True)
+    release,objects=build(db,get(db,args.id)['kind'] if args.command=='preview' else args.kind);args.out.mkdir(parents=True,exist_ok=True)
     for key,raw in objects.items():
      path=args.out/key;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
     result={'release':release,'directory':str(args.out),'artifacts':len(objects)}
     if args.command=='preview':result['page']=str(args.out/'pages'/(get(db,args.id)['path']+'.html'))
    elif args.command=='backup':backup(db,args.out);result={'backup':str(args.out)}
-   elif args.command=='audit':result=audit(db,args.live)
+   elif args.command=='audit':result=audit(db,args.live,args.kind)
    else:
-    db.commit();result=publish(db)
+    db.commit();result=publish(db,kind=args.kind)
   if args.command in ('create','edit','tag','list','unlist'):result={k:result[k] for k in ('id','path','url','revision') }|{'published':False}
   print(json.dumps(result,ensure_ascii=False,indent=2))
   if args.command=='audit' and not result['ok']:raise SystemExit(1)
